@@ -1,5 +1,5 @@
 ---
-status: Draft
+status: Final
 owner: "Архітектор"
 reviewers: []
 updated_at: "2026-12-29"
@@ -157,7 +157,7 @@ Auth залишається власником облікових записів
 
 ### C4 L2 · Контейнери
 
-Рамка об’єднує логічні частини одного застосунку `backend-service`. API належить до HTTP-адаптерів Commerce. Видавець Outbox працює в тому самому процесі та використовує таблицю Commerce. Стрілка до Catalog позначає виклик через порти зі §4.2. Окремо показано спільний процес PostgreSQL. [Копія діаграми](diagrams/c4-container.md).
+У межах магазину працюють один серверний застосунок `backend-service` і окрема база PostgreSQL. На діаграмі застосунок позначено як «API магазину» за його точкою входу. У §6 цей процес розкрито детальніше. На діаграмах послідовності «API магазину» позначає HTTP-адаптер Commerce. Внутрішні учасники зі §5.1 — Commerce, Catalog, Видавець Outbox, Billing і Notifications — працюють у тому самому процесі Quarkus. [Копія діаграми](diagrams/c4-container.md).
 
 ```mermaid
 C4Container
@@ -166,26 +166,14 @@ C4Container
     Person(guest, "Гість", "Без входу та контактних даних")
     Person(buyer, "Покупець з обліковим записом", "Уже розпізнаний магазином")
 
-    Container_Boundary(app, "ai_learning — один процес Quarkus") {
-        Container(api, "API магазину", "Java 25 / Quarkus REST", "Підсумок, згода та Підтвердження")
-        Container(commerce, "Commerce", "Java 25", "Спроба, доступ, згода та замовлення")
-        Container(catalog, "Catalog", "Java 25", "Товари й актуальні ціни")
-        Container(relay, "Видавець Outbox", "Commerce / infra", "Фонова передача та повтори")
-        Container(billing, "Billing", "Java 25", "Одержувач OrderPlaced")
-        Container(notifications, "Notifications", "Java 25", "Одержувач OrderPlaced")
+    System_Boundary(shop, "Інтернет-магазин ai_learning") {
+        Container(api, "API магазину", "backend-service / Java 25 / Quarkus 3.40.1", "Оформлення замовлень та фонова передача OrderPlaced в одному процесі")
+        ContainerDb(db, "База магазину", "PostgreSQL 17", "Кожен контекст володіє своїми даними")
     }
 
-    ContainerDb(db, "База магазину", "PostgreSQL 17", "Кожен контекст володіє своїми даними")
-
-    Rel(guest, api, "Оформлення за секретом спроби", "HTTPS / JSON")
-    Rel(buyer, api, "Оформлення без повторного входу", "HTTPS / JSON")
-    Rel(api, commerce, "Передає запит і дані для перевірки доступу", "Вхідний порт")
-    Rel(commerce, catalog, "Перевіряє ціни", "Порти через bootstrap")
-    Rel(catalog, db, "Читає та захищає ціни", "Hibernate ORM")
-    Rel(commerce, db, "Зберігає спробу, замовлення й подію", "Hibernate ORM")
-    Rel(relay, db, "Читає події й фіксує доставку", "Hibernate ORM")
-    Rel(relay, billing, "OrderPlaced", "Внутрішня шина")
-    Rel(relay, notifications, "OrderPlaced", "Внутрішня шина")
+    Rel(guest, api, "Переглядає Підсумок і погоджує ціни із секретом спроби", "HTTPS / JSON")
+    Rel(buyer, api, "Оформлює замовлення без повторного входу", "HTTPS / JSON")
+    Rel(api, db, "Читає ціни, зберігає спроби, замовлення та події", "Hibernate ORM / JDBC")
 ```
 
 ## 6. Сценарії виконання
