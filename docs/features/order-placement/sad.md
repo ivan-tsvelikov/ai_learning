@@ -419,7 +419,15 @@ sequenceDiagram
 
 ## 9. Архітектурні рішення
 
-<!-- §9 очікує обговорення. -->
+У таблиці наведено рішення для `order-placement`. Їхня нумерація незалежна від [проєктних ADR](../../adr/). У кожному записі наведено розглянуті варіанти, наслідки та оцінку за трьома критеріями.
+
+| № | Рішення | Статус | Розділ SAD |
+|---|---|---|---|
+| 0001 | [Використовувати Java 25 для збірки й запуску всіх контекстів](adr/0001-use-java-25-for-build-and-runtime.md) | Accepted | §2 |
+| 0002 | [Перевіряти ціни через порти Catalog і Commerce в одній транзакції](adr/0002-read-catalog-prices-through-ports-in-one-transaction.md) | Accepted | §4.2 |
+| 0003 | [Обробляти згоди послідовно в межах однієї Спроби оформлення](adr/0003-serialize-consent-per-checkout-attempt.md) | Accepted | §4.3 |
+| 0004 | [Прив’язати гостьовий доступ до окремого секрету на кожну спробу](adr/0004-bind-guest-access-to-a-secret-per-attempt.md) | Accepted | §4.4 |
+| 0005 | [Публікувати OrderPlaced через Transactional Outbox](adr/0005-publish-order-placed-via-transactional-outbox.md) | Accepted | §4.5 |
 
 ## 10. Вимоги до якості
 
