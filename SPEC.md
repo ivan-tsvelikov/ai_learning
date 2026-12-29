@@ -7,7 +7,7 @@
 Реєстрація, логін, каталог, замовлення, підписки, надсилання повідомлень, бізнес-таблиці, фронтенд, production deployment і native image.
 
 ## Decisions
-- Java 21 + Quarkus; PostgreSQL, Hibernate ORM, Flyway.
+- Java 25 + Quarkus; PostgreSQL, Hibernate ORM, Flyway.
 - Hexagonal Architecture для Auth, Catalog, Commerce, Billing, Notifications.
 - Domain objects відокремлені від JPA entities. Міжконтекстна взаємодія — події.
 - GitHub Actions, Maven Wrapper, JUnit, REST Assured, ArchUnit.

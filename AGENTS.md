@@ -63,7 +63,7 @@ The third digit increments only for altering existing tables and procedures
 
 @ARCHITECTURE.md
 
-- Stack: Java 21, Quarkus, Hibernate ORM, PostgreSQL, Flyway; Maven Wrapper.
+- Stack: Java 25, Quarkus, Hibernate ORM, PostgreSQL, Flyway; Maven Wrapper.
 - All five contexts use Hexagonal domain/app/infra under src/main/java/com/ivantsvelikov/ailearning/modules/.
 - Dependencies: app -> domain; infra -> app/domain. No direct imports between contexts.
 - Domain has no framework imports. App has no JPA/CDI/HTTP or infra imports. JPA entities live in infra, separate from domain objects.

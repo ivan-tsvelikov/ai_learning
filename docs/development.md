@@ -1,6 +1,6 @@
 # Development
 
-Потрібна JDK 21 або сумісна новіша JDK. CI використовує JDK 21. Maven Wrapper завантажує Maven 3.9.16. Maven-артефакти та дистрибутив лежать у .cache/ цього проєкту, не у глобальному кеші. .mvn/settings.xml використовує Maven Central без персональних mirrors. Перший запуск потребує мережі.
+Для локальної збірки, CI та запуску застосунку потрібна JDK 25. Maven компілює з `release=25`. Maven Wrapper завантажує Maven 3.9.16. Maven-артефакти та дистрибутив лежать у .cache/ цього проєкту, не у глобальному кеші. .mvn/settings.xml використовує Maven Central без персональних mirrors. Перший запуск потребує мережі.
 
 ## Commands from repository root
 

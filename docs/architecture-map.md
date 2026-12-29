@@ -1,7 +1,7 @@
 ---
 status: established-foundation
 mode: greenfield-bootstrap
-updated_at: "2026-10-26"
+updated_at: "2026-12-29"
 reflects_commit: "281e36f"
 ---
 
@@ -11,13 +11,13 @@ reflects_commit: "281e36f"
 
 ## Stack
 
-- Java 21 language level; Quarkus 3.40.1, Maven Wrapper 3.9.16.
+- Java 25 для компіляції та запуску ([рішення про версію Java](features/order-placement/adr/0001-use-java-25-for-build-and-runtime.md)), Quarkus 3.40.1, Maven Wrapper 3.9.16.
 - Quarkus REST + Jackson; Hibernate ORM (без Panache), JDBC PostgreSQL, Flyway.
 - PostgreSQL 17 у контейнері лише цього проєкту; бізнес-таблиць на старті немає.
 - JUnit/Quarkus test + REST Assured: запуск застосунку та HTTP smoke-тест без БД.
 - ArchUnit 1.5.1: межі контекстів, чистий domain та напрямок app/infra.
 - Команди: ./mvnw verify, ./mvnw test, ./mvnw -Dtest=ArchitectureTest test, ./mvnw quarkus:dev. Windows: .\mvnw.cmd.
-- GitHub Actions виконує verify на JDK 21. Без глобальних встановлень; Maven repo і wrapper cache у .cache/ цього проєкту.
+- GitHub Actions виконує verify на JDK 25. Без глобальних встановлень; Maven repo і wrapper cache у .cache/ цього проєкту.
 
 ## C4 — target system context
 
