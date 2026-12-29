@@ -1,6 +1,6 @@
 # Architecture
 
-Java 21 + Quarkus; модульний моноліт із п'ятьма BC.
+Java 25 + Quarkus; модульний моноліт із п'ятьма BC.
 Повна карта: docs/architecture-map.md; межі й словник: docs/bc-map.md.
 
 ## Contexts
