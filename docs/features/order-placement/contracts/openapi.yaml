@@ -1,0 +1,457 @@
+openapi: 3.1.0
+
+info:
+  title: Оформлення замовлення
+  version: 0.1.0
+  description: |
+    Гість і Покупець з обліковим записом перевіряють вартість вибраних товарів.
+    За зміни ціни магазин показує актуальний Підсумок і чекає нової згоди.
+    Повтор успішної Спроби оформлення повертає те саме Підтвердження без дубля.
+    Для окремої покупки тих самих товарів слід явно почати нову спробу.
+
+servers:
+  - url: /
+    description: API магазину на поточному вузлі через HTTPS.
+
+security:
+  - BearerAuth: []
+
+paths:
+  /api/v1/checkout-attempts:
+    post:
+      operationId: startCheckout
+      summary: Почати нову Спробу оформлення й отримати Підсумок
+      description: |
+        US-01, US-05 · AC-01, AC-02, AC-09 · SAD §6.1, §6.6.
+        Без облікового запису доступний гостьовий сценарій. Для розпізнаного
+        покупця використовується підтверджена особа без повторного входу.
+        Кожен явний старт створює нову спробу після перевірки вибору.
+        Навіть однаковий склад не об’єднує різні покупки. Замовлення ще немає.
+        Для повтору згоди використовуйте отриманий checkout_attempt_id.
+      security:
+        - BearerAuth: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartCheckout" }
+            example:
+              items:
+                - product_id: 01bc6500-1000-7000-8000-000000000001
+                  quantity: 2
+                - product_id: 01bc6500-1000-7000-8000-000000000002
+                  quantity: 1
+      responses:
+        "201":
+          description: Створено спробу з першим Підсумком. Лише Гість також одержує секрет у заголовку.
+          headers:
+            Guest-Secret:
+              description: Одноразова видача секрету Гостю. Збережіть його для згоди та повторного доступу.
+              schema: { $ref: "#/components/schemas/GuestSecret" }
+              example: guest-secret-example
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+              example:
+                checkout_attempt_id: 01bc6500-2000-7000-8000-000000000003
+                summary_version: 1
+                items:
+                  - product_id: 01bc6500-1000-7000-8000-000000000001
+                    quantity: 2
+                    unit_price_minor: 12000
+                  - product_id: 01bc6500-1000-7000-8000-000000000002
+                    quantity: 1
+                    unit_price_minor: 8000
+                total_minor: 32000
+        "400":
+          description: Помилка вибору. Спробу не збережено, згоди й замовлення немає.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SelectionError" }
+              examples:
+                empty:
+                  summary: Вибір порожній
+                  value:
+                    code: commerce.empty_selection
+                    message: Виберіть хоча б один товар.
+                unknown:
+                  summary: Товар невідомий
+                  value:
+                    code: commerce.unknown_product
+                    message: Вибраний товар невідомий.
+                zero:
+                  summary: Кількість дорівнює нулю
+                  value:
+                    code: commerce.invalid_quantity
+                    message: Кількість товару не може дорівнювати нулю.
+                negative:
+                  summary: Кількість від’ємна
+                  value:
+                    code: commerce.invalid_quantity
+                    message: Кількість товару не може бути від’ємною.
+
+  /api/v1/orders:
+    post:
+      operationId: placeOrder
+      summary: Погодити переглянуту версію Підсумку або повторити згоду
+      description: |
+        US-02–US-05 · AC-03–AC-10, включно з AC-07b · SAD §§6.1–6.6.
+        Після перевірки власника Commerce обробляє згоди однієї спроби по черзі.
+        Для завершеної спроби одразу повертає початкове Підтвердження, навіть
+        якщо ціни змінилися чи Catalog недоступний. Повтор не додає події.
+        Для незавершеної спроби перевіряє версію, кількості, кожну ціну й суму.
+        Успіх можливий лише після спільної фіксації замовлення, позицій і OrderPlaced.
+        Відповідь не чекає на доставку події до Billing та Notifications.
+      security:
+        - BearerAuth: []
+        - GuestSecretAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: |
+            Значення checkout_attempt_id із першого Підсумку. Після 409 нову згоду
+            подають із цим самим ключем та переглянутою актуальною версією.
+            Ключ визначає одну покупку, не кешує помилку й не підтверджує власника.
+            TTL без фіксованого обмеження часу, доки збережене замовлення
+            і підтверджене право власника. Невідомий ключ не починає спроби.
+          schema: { $ref: "#/components/schemas/Identifier" }
+          example: 01bc6500-2000-7000-8000-000000000003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Consent" }
+            examples:
+              initial:
+                summary: Перша згода або її повтор після втрати відповіді
+                value: { summary_version: 1 }
+              renewed:
+                summary: Нова явна згода після перегляду версії 2
+                value: { summary_version: 2 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Confirmed"
+        "400":
+          description: Відсутній або некоректний за форматом ключ спроби чи версія Підсумку. Невідомий коректний UUID дає 404.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConsentError" }
+              example:
+                code: commerce.invalid_consent
+                message: Укажіть ключ спроби та додатну цілу версію Підсумку.
+        "404":
+          $ref: "#/components/responses/Unavailable"
+        "409":
+          description: |
+            Conflict · AC-04, AC-05 · SAD §6.2, §6.6. Змінилася ціна або версія застаріла.
+            Лише для незавершеної спроби. Попередження у message, актуальний
+            Підсумок без старих цін у details. За зміни будь-якої ціни, навіть
+            у бік зниження або за незмінної суми, версія зростає. Якщо застаріла
+            лише згода, повертається чинна версія без збільшення.
+            Замовлення, Підтвердження й події немає. Після перегляду потрібна
+            нова явна згода в цій спробі. За відмови запит не повторюють.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SummaryConflict" }
+              examples:
+                changedPrice:
+                  summary: Ціна зросла, сума стала 330 грн
+                  value:
+                    code: commerce.summary_conflict
+                    message: Ціна змінилася. Перевірте оновлений Підсумок і надайте нову згоду.
+                    details:
+                      checkout_attempt_id: 01bc6500-2000-7000-8000-000000000003
+                      summary_version: 2
+                      items:
+                        - product_id: 01bc6500-1000-7000-8000-000000000001
+                          quantity: 2
+                          unit_price_minor: 12000
+                        - product_id: 01bc6500-1000-7000-8000-000000000002
+                          quantity: 1
+                          unit_price_minor: 9000
+                      total_minor: 33000
+                staleVersion:
+                  summary: Надіслано версію 1, актуальною залишається версія 2
+                  value:
+                    code: commerce.summary_conflict
+                    message: Версія Підсумку застаріла. Погодьте актуальну версію після перегляду.
+                    details:
+                      checkout_attempt_id: 01bc6500-2000-7000-8000-000000000003
+                      summary_version: 2
+                      items:
+                        - product_id: 01bc6500-1000-7000-8000-000000000001
+                          quantity: 2
+                          unit_price_minor: 12000
+                        - product_id: 01bc6500-1000-7000-8000-000000000002
+                          quantity: 1
+                          unit_price_minor: 9000
+                      total_minor: 33000
+                sameTotal:
+                  summary: Ціни змінилися, сума залишилася 320 грн
+                  value:
+                    code: commerce.summary_conflict
+                    message: Ціни позицій змінилися. Перегляньте Підсумок і надайте нову згоду.
+                    details:
+                      checkout_attempt_id: 01bc6500-2000-7000-8000-000000000003
+                      summary_version: 2
+                      items:
+                        - product_id: 01bc6500-1000-7000-8000-000000000001
+                          quantity: 2
+                          unit_price_minor: 11500
+                        - product_id: 01bc6500-1000-7000-8000-000000000002
+                          quantity: 1
+                          unit_price_minor: 9000
+                      total_minor: 32000
+        "500":
+          description: Запис OrderPlaced не вдався. Усю транзакцію скасовано, Підтвердження немає.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlacementError" }
+              example:
+                code: commerce.placement_failed
+                message: Оформлення не завершено. Замовлення не створено.
+        "503":
+          description: Ціну неможливо перевірити. Транзакцію скасовано, повтор можливий у тій самій спробі.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriceError" }
+              example:
+                code: commerce.price_unavailable
+                message: Ціну не перевірено. Повторіть спробу.
+
+  /api/v1/orders/{order_id}/confirmation:
+    get:
+      operationId: getConfirmation
+      summary: Отримати власне Підтвердження за відомим номером
+      description: |
+        US-04 · AC-08 · SAD §6.3. Номер визначає замовлення. Право на пов’язану
+        спробу підтверджує обліковий запис або секрет саме цієї спроби.
+        Без номера після втрати відповіді повторіть згоду з тим самим ключем.
+        Номер та секрет не записують до журналів.
+      security:
+        - BearerAuth: []
+        - GuestSecretAuth: []
+      parameters:
+        - in: path
+          name: order_id
+          required: true
+          description: Номер замовлення з поля id Підтвердження.
+          schema: { $ref: "#/components/schemas/Identifier" }
+          example: 01bc6500-3000-7000-8000-000000000004
+      responses:
+        "200":
+          $ref: "#/components/responses/Confirmed"
+        "404":
+          $ref: "#/components/responses/Unavailable"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Підтверджена системою особа є передумовою. Джерело в Auth належить погодити за моделлю §9. Дані тіла не ідентифікують покупця.
+    GuestSecretAuth:
+      type: apiKey
+      in: header
+      name: Guest-Secret
+      description: Секрет із першого Підсумку лише через HTTPS. Не передавати в URL, помилках, журналах чи подіях.
+
+  responses:
+    Confirmed:
+      description: Початкові номер, погоджена сума й статус. Повтори та одночасні згоди дають той самий результат.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Confirmation" }
+          example:
+            id: 01bc6500-3000-7000-8000-000000000004
+            total_minor: 32000
+            status: PLACED
+    Unavailable:
+      description: Однакова відмова для чужого й невідомого ресурсу. Факт покупки та її дані не розкриваються.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AccessError" }
+          example:
+            code: commerce.confirmation_unavailable
+            message: Підтвердження недоступне.
+
+  schemas:
+    Identifier:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+      description: UUID v7, який створює застосунок. Сам ідентифікатор не надає доступу.
+
+    GuestSecret:
+      type: string
+      minLength: 1
+      description: Випадковий секрет однієї Спроби оформлення. Сервер зберігає тільки контрольне значення.
+
+    Quantity:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+
+    SummaryVersion:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 9223372036854775807
+      description: Версія Підсумку в межах однієї спроби. Відлік починається з 1.
+
+    MoneyMinor:
+      type: integer
+      format: int64
+      minimum: -999999999999999999
+      maximum: 999999999999999999
+      description: Ціле число копійок UAH у межах NUMERIC(18,0). Розрахунок без округлення.
+
+    OrderTotal:
+      $ref: "#/components/schemas/MoneyMinor"
+      description: Погоджена й зафіксована сума замовлення.
+
+    OrderStatus:
+      type: string
+      maxLength: 16
+      enum: [PLACED]
+      description: Незмінний статус успіху з моделі §3.4. Доставка події на нього не впливає.
+
+    SelectedItem:
+      title: Вибрана позиція
+      type: object
+      additionalProperties: false
+      required: [product_id, quantity]
+      properties:
+        product_id: { $ref: "#/components/schemas/Identifier" }
+        quantity: { $ref: "#/components/schemas/Quantity" }
+
+    SelectedItems:
+      type: array
+      minItems: 1
+      items: { $ref: "#/components/schemas/SelectedItem" }
+
+    StartCheckout:
+      title: Початок нової Спроби оформлення
+      type: object
+      additionalProperties: false
+      required: [items]
+      description: Вибір товарів і кількостей. Ціни надає Catalog.
+      properties:
+        items: { $ref: "#/components/schemas/SelectedItems" }
+
+    SummaryItem:
+      title: Позиція Підсумку
+      type: object
+      additionalProperties: false
+      required: [product_id, quantity, unit_price_minor]
+      properties:
+        product_id: { $ref: "#/components/schemas/Identifier" }
+        quantity: { $ref: "#/components/schemas/Quantity" }
+        unit_price_minor: { $ref: "#/components/schemas/MoneyMinor" }
+
+    SummaryItems:
+      type: array
+      minItems: 1
+      items: { $ref: "#/components/schemas/SummaryItem" }
+
+    Summary:
+      title: Підсумок
+      type: object
+      additionalProperties: false
+      required: [checkout_attempt_id, summary_version, items, total_minor]
+      description: Актуальні позиції однієї спроби. Сума дорівнює сумі добутків кількості й ціни кожної позиції.
+      properties:
+        checkout_attempt_id: { $ref: "#/components/schemas/Identifier" }
+        summary_version: { $ref: "#/components/schemas/SummaryVersion" }
+        items: { $ref: "#/components/schemas/SummaryItems" }
+        total_minor: { $ref: "#/components/schemas/MoneyMinor" }
+
+    Consent:
+      title: Згода покупця
+      type: object
+      additionalProperties: false
+      required: [summary_version]
+      description: Явна згода на всі ціни й суму переглянутої версії. Ціни та власника клієнт не задає.
+      properties:
+        summary_version: { $ref: "#/components/schemas/SummaryVersion" }
+
+    Confirmation:
+      title: Підтвердження
+      type: object
+      additionalProperties: false
+      required: [id, total_minor, status]
+      description: Поле id є номером замовлення. Власник завжди одержує початкову трійку значень.
+      properties:
+        id: { $ref: "#/components/schemas/Identifier" }
+        total_minor: { $ref: "#/components/schemas/OrderTotal" }
+        status: { $ref: "#/components/schemas/OrderStatus" }
+
+    Error:
+      type: object
+      required: [code, message]
+      description: Спільні поля помилки. Схема для кожного статусу обмежує коди й допустимі поля.
+      properties:
+        code:
+          type: string
+          pattern: '^[a-z_]+\.[a-z_]+$'
+        message:
+          type: string
+
+    SelectionError:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/Error"
+      unevaluatedProperties: false
+      properties:
+        code:
+          enum: [commerce.empty_selection, commerce.unknown_product, commerce.invalid_quantity]
+
+    ConsentError:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/Error"
+      unevaluatedProperties: false
+      properties:
+        code:
+          const: commerce.invalid_consent
+
+    AccessError:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/Error"
+      unevaluatedProperties: false
+      properties:
+        code:
+          const: commerce.confirmation_unavailable
+
+    SummaryConflict:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/Error"
+      unevaluatedProperties: false
+      required: [details]
+      properties:
+        code:
+          const: commerce.summary_conflict
+        details: { $ref: "#/components/schemas/Summary" }
+
+    PlacementError:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/Error"
+      unevaluatedProperties: false
+      properties:
+        code:
+          const: commerce.placement_failed
+
+    PriceError:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/Error"
+      unevaluatedProperties: false
+      properties:
+        code:
+          const: commerce.price_unavailable
